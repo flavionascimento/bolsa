@@ -1,0 +1,784 @@
+Abaixo está o arquivo HTML único, 100% offline-first (painel_bola_de_neve_fiis_darf.html), consolidando tudo em um só lugar: Simulador Bola de Neve, Carteira & Número Mágico, Lançamentos de Compra/Venda por Carteira e Corretora, Cálculo Automático de DARF 6015 (preço médio global por CPF, compensação de prejuízo e acúmulo abaixo de R$ 10), Auto-sync a cada 30 minutos, Checklist, Backup JSON/CSV e persistência em localStorage.
+Basta salvar o código abaixo como painel_bola_de_neve_fiis_darf.html e abrir no navegador.
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel Bola de Neve — FIIs, Carteiras & DARF 6015</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121930;
+      --surface-2: #192342;
+      --text: #eef2ff;
+      --muted: #9aa7c7;
+      --border: rgba(255, 255, 255, 0.1);
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 14px;
+    }
+    [data-theme="light"] {
+      --bg: #f4f6fb;
+      --surface: #ffffff;
+      --surface-2: #eef2f8;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: rgba(15, 23, 42, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .container { max-width: 1280px; margin: 0 auto; padding: 20px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 12px;
+      justify-content: space-between; align-items: center;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .sub { color: var(--muted); font-size: 0.86rem; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button, input, select {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.86rem;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button.primary { background: var(--accent); color: #061224; border: none; }
+    button.ok { background: var(--accent-2); color: #05210f; border: none; }
+    button.danger { background: var(--danger); color: #fff; border: none; padding: 5px 9px; font-size: 0.78rem; }
+    button.ghost { background: transparent; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 10px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border); font-size: 0.8rem;
+    }
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+      gap: 12px; margin-bottom: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .kpi-label { color: var(--muted); font-size: 0.78rem; }
+    .kpi-val { font-size: 1.3rem; font-weight: 700; margin-top: 4px; }
+    .kpi-sub { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab.active { background: var(--accent); color: #061224; border-color: transparent; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .form-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px; align-items: end;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+    .bar { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; min-width: 80px; }
+    .bar > i { display: block; height: 100%; background: var(--accent-2); }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; background: var(--surface-2); font-size: 0.74rem; margin: 1px; }
+    .badge.buy { background: rgba(34, 197, 94, 0.18); color: #4ade80; }
+    .badge.sell { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+    .pos-txt { color: #4ade80; font-weight: 600; }
+    .neg-txt { color: #f87171; font-weight: 600; }
+    .warn-txt { color: #fbbf24; font-weight: 600; }
+    .sim-layout { display: grid; grid-template-columns: 320px 1fr; gap: 16px; }
+    @media (max-width: 860px) { .sim-layout { grid-template-columns: 1fr; } }
+    .slider-row { margin-bottom: 12px; }
+    .slider-row input[type="range"] { width: 100%; padding: 0; }
+    .check-item { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); color: var(--text); font-size: 0.9rem; }
+    .check-item.done span { text-decoration: line-through; color: var(--muted); }
+    .note { color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
+    .inline-num { width: 82px; padding: 5px 7px; font-size: 0.82rem; }
+    .darf-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .darf-stat { background: var(--surface-2); border-radius: 10px; padding: 12px; border: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Painel Bola de Neve — FIIs, Carteiras & DARF 6015</h1>
+        <div class="sub">Offline-first • Preço médio global (CPF) • Controle por carteira/corretora • Auto-sync 30 min</div>
+      </div>
+      <div class="toolbar">
+        <span class="pill" id="syncStatus">Sync: cache local</span>
+        <span class="pill" id="countdown">Próximo: 30:00</span>
+        <button class="primary" id="btnSyncNow">Atualizar agora</button>
+        <button class="ghost" id="btnToggleAuto">Pausar 30m</button>
+        <button class="ghost" id="btnTheme">Tema</button>
+        <button class="ghost" id="btnExportJson">Exportar JSON</button>
+        <button class="ghost" id="btnExportCsv">Exportar CSV</button>
+        <button class="ghost" id="btnImportTrigger">Importar JSON</button>
+        <input type="file" id="fileImport" accept="application/json" hidden />
+      </div>
+    </header>
+
+    <div class="toolbar" style="margin-bottom: 14px;">
+      <label style="flex-direction: row; align-items: center; gap: 6px;">
+        Carteira:
+        <select id="filterPortfolio"><option value="ALL">Todas</option></select>
+      </label>
+      <label style="flex-direction: row; align-items: center; gap: 6px;">
+        Corretora:
+        <select id="filterBroker"><option value="ALL">Todas</option></select>
+      </label>
+      <span class="note" style="margin:0;">*O filtro afeta a visão gerencial; o DARF 6015 sempre consolida todas as carteiras/corretoras do CPF.</span>
+    </div>
+
+    <section class="kpis" id="kpiGrid"></section>
+
+    <nav class="tabs">
+      <button class="tab active" data-tab="positions">Carteira & Número Mágico</button>
+      <button class="tab" data-tab="ledger">Compras, Vendas & Corretoras</button>
+      <button class="tab" data-tab="darf">DARF 6015 & IRPF</button>
+      <button class="tab" data-tab="sim">Simulador Bola de Neve</button>
+      <button class="tab" data-tab="checklist">Checklist</button>
+      <button class="tab" data-tab="api">Fonte de Cotações (30m)</button>
+    </nav>
+
+    <!-- ABA 1: CARTEIRA & NÚMERO MÁGICO -->
+    <section class="panel active" id="panel-positions">
+      <div class="card">
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Ticker</th>
+                <th>Carteiras / Corretoras</th>
+                <th>Cotas</th>
+                <th>Preço Médio</th>
+                <th>Cotação Atual</th>
+                <th>Div./mês</th>
+                <th>Renda/mês</th>
+                <th>Nº Mágico</th>
+                <th>Progresso</th>
+                <th>Faltam</th>
+              </tr>
+            </thead>
+            <tbody id="positionsBody"></tbody>
+          </table>
+        </div>
+        <div class="note">Edite <strong>Cotação Atual</strong> ou <strong>Div./mês</strong> diretamente na tabela. O auto-sync (30m) atualiza apenas as cotações quando recebe resposta válida.</div>
+      </div>
+    </section>
+
+    <!-- ABA 2: COMPRAS & VENDAS -->
+    <section class="panel" id="panel-ledger">
+      <div class="card">
+        <h3 style="margin-top:0;">Registrar Compra ou Venda</h3>
+        <form class="form-grid" id="tradeForm">
+          <label>Operação
+            <select name="side" id="tradeSide">
+              <option value="BUY">COMPRA (BUY)</option>
+              <option value="SELL">VENDA (SELL)</option>
+            </select>
+          </label>
+          <label>Ticker <input name="ticker" required placeholder="MXRF11" /></label>
+          <label>Carteira <input name="portfolio" required placeholder="Base 10" list="portfolioList" /></label>
+          <label>Corretora <input name="broker" required placeholder="XP" list="brokerList" /></label>
+          <label>Data <input type="date" name="date" required id="tradeDate" /></label>
+          <label>Quantidade <input type="number" step="1" min="1" name="qty" required value="10" /></label>
+          <label>Preço unitário (R$) <input type="number" step="0.01" min="0.01" name="price" required value="8.80" /></label>
+          <label>Taxas / Emol. (R$) <input type="number" step="0.01" min="0" name="fees" value="0" /></label>
+          <label>Div./cota base (R$) <input type="number" step="0.001" min="0" name="divPerShare" value="0.10" /></label>
+          <button class="ok" type="submit">Salvar operação</button>
+        </form>
+        <datalist id="portfolioList"></datalist>
+        <datalist id="brokerList"></datalist>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Histórico de operações (filtro ativo)</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Data</th><th>Op.</th><th>Ticker</th><th>Carteira</th><th>Corretora</th>
+                <th>Qtd</th><th>Preço</th><th>Taxas</th><th>Total Líq.</th><th>Ação</th>
+              </tr>
+            </thead>
+            <tbody id="tradesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 3: DARF 6015 & IRPF -->
+    <section class="panel" id="panel-darf">
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+          <h3 style="margin:0;">Apuração Mensal — DARF 6015 (20% s/ lucro em FIIs)</h3>
+          <button class="primary" id="btnExportDarfCsv">Exportar Relatório DARF (CSV)</button>
+        </div>
+        <div class="darf-box" id="darfSummary"></div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Mês (Competência)</th>
+                <th>Vendas (R$)</th>
+                <th>Lucro/Prejuízo Bruto</th>
+                <th>Prejuízo Compensado</th>
+                <th>Base Tributável</th>
+                <th>IR Apurado (20%)</th>
+                <th>DARF a Emitir (≥ R$ 10)</th>
+                <th>DARF Acumulado</th>
+                <th>Saldo Prejuízo Final</th>
+              </tr>
+            </thead>
+            <tbody id="darfBody"></tbody>
+          </table>
+        </div>
+        <div class="note">
+          Regras aplicadas: alíquota de <strong>20%</strong> sem isenção de R$ 20 mil; preço médio global por CPF (somando taxas na compra e descontando na venda); prejuízo de FII compensa apenas lucro futuro de FII; DARF &lt; R$ 10 acumula até atingir o mínimo para emissão no código <strong>6015</strong> (vencimento: último dia útil do mês seguinte). Confira sempre com suas notas de corretagem e IRRF antes de pagar.
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 4: SIMULADOR -->
+    <section class="panel" id="panel-sim">
+      <div class="card sim-layout">
+        <div>
+          <div class="slider-row">
+            <label>Investimento inicial: <strong id="lblInitial"></strong>
+              <input type="range" id="simInitial" min="0" max="200000" step="500" />
+            </label>
+          </div>
+          <div class="slider-row">
+            <label>Aporte mensal: <strong id="lblMonthly"></strong>
+              <input type="range" id="simMonthly" min="0" max="10000" step="50" />
+            </label>
+          </div>
+          <div class="slider-row">
+            <label>DY anual médio (%): <strong id="lblRate"></strong>
+              <input type="range" id="simRate" min="4" max="25" step="0.5" />
+            </label>
+          </div>
+          <div class="slider-row">
+            <label>Horizonte (anos): <strong id="lblYears"></strong>
+              <input type="range" id="simYears" min="1" max="30" step="1" />
+            </label>
+          </div>
+          <label style="flex-direction: row; align-items: center; gap: 8px; color: var(--text);">
+            <input type="checkbox" id="simReinvest" checked /> Reinvestir 100% dos dividendos
+          </label>
+        </div>
+        <div>
+          <svg id="simChart" viewBox="0 0 700 280" style="width:100%; height:auto; background: var(--surface-2); border-radius: 12px;"></svg>
+          <div class="note" id="simSummary" style="font-size:0.9rem; color: var(--text);"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 5: CHECKLIST -->
+    <section class="panel" id="panel-checklist">
+      <div class="card" id="checklistBox"></div>
+    </section>
+
+    <!-- ABA 6: API 30 MIN -->
+    <section class="panel" id="panel-api">
+      <div class="card">
+        <h3 style="margin-top:0;">Atualização automática de cotações (a cada 30 minutos)</h3>
+        <p class="sub">
+          Quando aberto via <code>file://</code>, navegadores bloqueiam APIs sem CORS. Configure um endpoint JSON próprio/proxy que retorne
+          <code>{ "MXRF11": 8.85, "BTCI11": 7.80 }</code> (ou <code>{ "MXRF11": { "price": 8.85 } }</code>). Use <code>{TICKERS}</code> na URL para substituição automática.
+        </p>
+        <div class="form-grid">
+          <label style="grid-column: span 2;">
+            Endpoint URL
+            <input id="apiUrl" placeholder="https://seu-proxy.local/quotes?tickers={TICKERS}" />
+          </label>
+          <label>
+            Token / API Key (opcional)
+            <input id="apiToken" type="password" placeholder="Bearer ..." />
+          </label>
+          <button class="primary" id="btnSaveApi">Salvar e testar</button>
+        </div>
+        <div class="note" id="apiLog">Sem chamadas externas ainda.</div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "fiis_snowball_darf_v3";
+    const INTERVAL_MS = 30 * 60 * 1000;
+
+    const DEFAULT_STATE = {
+      theme: "dark",
+      autoSync: true,
+      lastSync: null,
+      api: { url: "", token: "" },
+      quotes: {
+        MXRF11: { price: 8.80, div: 0.10 },
+        BTCI11: { price: 7.74, div: 0.10 },
+        CPTS11: { price: 6.69, div: 0.09 },
+        SNEL11: { price: 6.83, div: 0.10 },
+        GGRC11: { price: 9.45, div: 0.11 },
+        GARE11: { price: 8.01, div: 0.08 }
+      },
+      ledger: [
+        { id: "t1", side: "BUY", date: "2026-10-10", ticker: "MXRF11", portfolio: "Base 10", broker: "XP", qty: 50, price: 8.70, fees: 0, divPerShare: 0.10 },
+        { id: "t2", side: "BUY", date: "2026-11-12", ticker: "BTCI11", portfolio: "Base 10", broker: "Rico", qty: 30, price: 7.70, fees: 0, divPerShare: 0.10 },
+        { id: "t3", side: "BUY", date: "2026-12-05", ticker: "GGRC11", portfolio: "Renda Tijolo", broker: "BTG", qty: 20, price: 9.40, fees: 0, divPerShare: 0.11 },
+        { id: "t4", side: "SELL", date: "2026-12-18", ticker: "MXRF11", portfolio: "Base 10", broker: "XP", qty: 10, price: 9.10, fees: 0.25, divPerShare: 0.10 }
+      ],
+      sim: { initial: 5000, monthly: 500, rate: 13.5, years: 10, reinvest: true },
+      checklist: [
+        { id: "c1", text: "Escolher de 3 a 5 FIIs Base 10 diversificados (Papel, Tijolo e Híbrido)", done: false },
+        { id: "c2", text: "Concentrar aportes até bater o primeiro Número Mágico", done: false },
+        { id: "c3", text: "Reinvestir 100% dos proventos mensais", done: false },
+        { id: "c4", text: "Registrar toda compra e venda com taxas da nota de corretagem", done: false },
+        { id: "c5", text: "Conferir aba DARF 6015 no fechamento de cada mês e pagar até o último dia útil do mês seguinte", done: false }
+      ]
+    };
+
+    let state = loadState();
+    let nextSyncAt = Date.now() + INTERVAL_MS;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(DEFAULT_STATE);
+        const parsed = JSON.parse(raw);
+        if (!parsed.ledger && Array.isArray(parsed.trades)) {
+          parsed.ledger = parsed.trades.map((t) => ({ ...t, side: t.side || "BUY" }));
+        }
+        return { ...structuredClone(DEFAULT_STATE), ...parsed };
+      } catch {
+        return structuredClone(DEFAULT_STATE);
+      }
+    }
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+    const fmtBRL = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+    function getFilteredLedger() {
+      const p = document.getElementById("filterPortfolio").value;
+      const b = document.getElementById("filterBroker").value;
+      return state.ledger.filter((t) => (p === "ALL" || t.portfolio === p) && (b === "ALL" || t.broker === b));
+    }
+
+    // Motor fiscal global (CPF): calcula preço médio ponderado em ordem cronológica e DARF 6015 mensal
+    function computeTaxLedger(entries) {
+      const sorted = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+      const pos = new Map();
+      const monthData = new Map();
+
+      for (const e of sorted) {
+        const tk = String(e.ticker).toUpperCase();
+        const side = e.side || "BUY";
+        const qty = Number(e.qty || 0);
+        const price = Number(e.price || 0);
+        const fees = Number(e.fees || 0);
+        const ym = String(e.date || "").slice(0, 7);
+
+        const p = pos.get(tk) || { ticker: tk, qty: 0, cost: 0, portfolios: new Set(), brokers: new Set(), div: state.quotes[tk]?.div ?? Number(e.divPerShare || 0.08) };
+        p.portfolios.add(e.portfolio);
+        p.brokers.add(e.broker);
+        if (e.divPerShare && !state.quotes[tk]?.div) p.div = Number(e.divPerShare);
+
+        if (side === "BUY") {
+          p.qty += qty;
+          p.cost += qty * price + fees;
+        } else if (side === "SELL" && p.qty > 0) {
+          const avg = p.cost / p.qty;
+          const soldQty = Math.min(qty, p.qty);
+          const proceeds = soldQty * price - fees;
+          const pnl = proceeds - soldQty * avg;
+          p.qty -= soldQty;
+          p.cost = Math.max(0, p.cost - soldQty * avg);
+
+          if (ym) {
+            const m = monthData.get(ym) || { salesVolume: 0, rawPnl: 0 };
+            m.salesVolume += proceeds;
+            m.rawPnl += pnl;
+            monthData.set(ym, m);
+          }
+        }
+        pos.set(tk, p);
+      }
+
+      let lossCarry = 0;
+      let darfCarry = 0;
+      const months = [...monthData.keys()].sort().map((ym) => {
+        const { salesVolume, rawPnl } = monthData.get(ym);
+        let usedLoss = 0;
+        let taxable = 0;
+
+        if (rawPnl >= 0) {
+          usedLoss = Math.min(lossCarry, rawPnl);
+          lossCarry -= usedLoss;
+          taxable = rawPnl - usedLoss;
+        } else {
+          lossCarry += Math.abs(rawPnl);
+        }
+
+        const due = taxable * 0.20;
+        darfCarry += due;
+        const emitDarf = darfCarry >= 10 ? darfCarry : 0;
+        if (emitDarf > 0) darfCarry = 0;
+
+        return { ym, salesVolume, rawPnl, usedLoss, taxable, due, emitDarf, darfCarry, lossCarry };
+      });
+
+      return { pos, months, finalLossCarry: lossCarry, finalDarfCarry: darfCarry };
+    }
+
+    function consolidatePositions(entries) {
+      const { pos } = computeTaxLedger(entries);
+      return [...pos.values()]
+        .filter((p) => p.qty > 0)
+        .map((p) => {
+          const avgPrice = p.qty ? p.cost / p.qty : 0;
+          const price = state.quotes[p.ticker]?.price ?? avgPrice;
+          const div = state.quotes[p.ticker]?.div ?? p.div;
+          const magic = div > 0 ? Math.ceil(price / div) : 0;
+          const missing = Math.max(0, magic - p.qty);
+          const progress = magic > 0 ? Math.min(100, (p.qty / magic) * 100) : 0;
+          return {
+            ...p,
+            portfolios: [...p.portfolios],
+            brokers: [...p.brokers],
+            avgPrice, price, div,
+            marketValue: p.qty * price,
+            monthlyIncome: p.qty * div,
+            magic, missing, progress
+          };
+        })
+        .sort((a, b) => a.ticker.localeCompare(b.ticker));
+    }
+
+    function renderFilters() {
+      const portfolios = [...new Set(state.ledger.map((t) => t.portfolio))].sort();
+      const brokers = [...new Set(state.ledger.map((t) => t.broker))].sort();
+      const pSel = document.getElementById("filterPortfolio");
+      const bSel = document.getElementById("filterBroker");
+      const curP = pSel.value, curB = bSel.value;
+      pSel.innerHTML = `<option value="ALL">Todas</option>` + portfolios.map((x) => `<option>${x}</option>`).join("");
+      bSel.innerHTML = `<option value="ALL">Todas</option>` + brokers.map((x) => `<option>${x}</option>`).join("");
+      if (portfolios.includes(curP)) pSel.value = curP;
+      if (brokers.includes(curB)) bSel.value = curB;
+      document.getElementById("portfolioList").innerHTML = portfolios.map((x) => `<option value="${x}">`).join("");
+      document.getElementById("brokerList").innerHTML = brokers.map((x) => `<option value="${x}">`).join("");
+    }
+
+    function renderAll() {
+      document.documentElement.setAttribute("data-theme", state.theme);
+      renderFilters();
+
+      const filtered = getFilteredLedger();
+      const positions = consolidatePositions(filtered);
+      const tax = computeTaxLedger(state.ledger);
+
+      const totalCost = positions.reduce((s, p) => s + p.cost, 0);
+      const totalValue = positions.reduce((s, p) => s + p.marketValue, 0);
+      const totalIncome = positions.reduce((s, p) => s + p.monthlyIncome, 0);
+      const magicDone = positions.filter((p) => p.magic > 0 && p.qty >= p.magic).length;
+      const lastMonth = tax.months[tax.months.length - 1];
+
+      document.getElementById("kpiGrid").innerHTML = `
+        <div class="card"><div class="kpi-label">Valor de Mercado</div><div class="kpi-val">${fmtBRL(totalValue)}</div><div class="kpi-sub">Custo: ${fmtBRL(totalCost)}</div></div>
+        <div class="card"><div class="kpi-label">Renda Mensal Estimada</div><div class="kpi-val">${fmtBRL(totalIncome)}</div><div class="kpi-sub">Proventos isentos (PF)</div></div>
+        <div class="card"><div class="kpi-label">Números Mágicos Batidos</div><div class="kpi-val">${magicDone} / ${positions.length}</div><div class="kpi-sub">Base: cotação atual</div></div>
+        <div class="card"><div class="kpi-label">DARF 6015 (Último Mês)</div><div class="kpi-val ${lastMonth?.emitDarf > 0 ? "warn-txt" : ""}">${fmtBRL(lastMonth?.emitDarf || 0)}</div><div class="kpi-sub">Acum. &lt; R$10: ${fmtBRL(tax.finalDarfCarry)}</div></div>
+      `;
+
+      document.getElementById("positionsBody").innerHTML = positions.map((p) => `
+        <tr>
+          <td><strong>${p.ticker}</strong></td>
+          <td>${p.portfolios.map((x) => `<span class="badge">${x}</span>`).join("")} ${p.brokers.map((x) => `<span class="badge">${x}</span>`).join("")}</td>
+          <td>${p.qty}</td>
+          <td>${fmtBRL(p.avgPrice)}</td>
+          <td><input class="inline-num" type="number" step="0.01" value="${p.price.toFixed(2)}" onchange="updateQuote('${p.ticker}', 'price', this.value)" /></td>
+          <td><input class="inline-num" type="number" step="0.001" value="${p.div.toFixed(3)}" onchange="updateQuote('${p.ticker}', 'div', this.value)" /></td>
+          <td>${fmtBRL(p.monthlyIncome)}</td>
+          <td>${p.magic || "-"}</td>
+          <td><div class="bar"><i style="width:${p.progress.toFixed(0)}%"></i></div><small>${p.progress.toFixed(0)}%</small></td>
+          <td>${p.missing} cotas</td>
+        </tr>
+      `).join("") || `<tr><td colspan="10" class="sub">Nenhuma posição aberta no filtro selecionado.</td></tr>`;
+
+      document.getElementById("tradesBody").innerHTML = filtered.slice().sort((a, b) => b.date.localeCompare(a.date)).map((t) => {
+        const isSell = t.side === "SELL";
+        const gross = Number(t.qty) * Number(t.price);
+        const net = isSell ? gross - Number(t.fees || 0) : gross + Number(t.fees || 0);
+        return `
+          <tr>
+            <td>${t.date}</td>
+            <td><span class="badge ${isSell ? "sell" : "buy"}">${isSell ? "VENDA" : "COMPRA"}</span></td>
+            <td><strong>${t.ticker}</strong></td>
+            <td>${t.portfolio}</td>
+            <td>${t.broker}</td>
+            <td>${t.qty}</td>
+            <td>${fmtBRL(t.price)}</td>
+            <td>${fmtBRL(t.fees || 0)}</td>
+            <td>${fmtBRL(net)}</td>
+            <td><button class="danger" onclick="removeTrade('${t.id}')">Excluir</button></td>
+          </tr>
+        `;
+      }).join("");
+
+      renderDarf(tax);
+      renderSim();
+      renderChecklist();
+
+      document.getElementById("apiUrl").value = state.api.url || "";
+      document.getElementById("apiToken").value = state.api.token || "";
+      document.getElementById("btnToggleAuto").textContent = state.autoSync ? "Pausar 30m" : "Retomar 30m";
+      document.getElementById("syncStatus").textContent = state.lastSync
+        ? `Sync: ${new Date(state.lastSync).toLocaleTimeString("pt-BR")}`
+        : "Sync: cache local";
+    }
+
+    function renderDarf(tax) {
+      const totalEmit = tax.months.reduce((s, m) => s + m.emitDarf, 0);
+      document.getElementById("darfSummary").innerHTML = `
+        <div class="darf-stat"><div class="kpi-label">Total de DARFs Emitidos (6015)</div><div class="kpi-val">${fmtBRL(totalEmit)}</div></div>
+        <div class="darf-stat"><div class="kpi-label">DARF Acumulado (&lt; R$ 10)</div><div class="kpi-val">${fmtBRL(tax.finalDarfCarry)}</div></div>
+        <div class="darf-stat"><div class="kpi-label">Saldo de Prejuízo a Compensar</div><div class="kpi-val">${fmtBRL(tax.finalLossCarry)}</div></div>
+      `;
+      document.getElementById("darfBody").innerHTML = tax.months.map((m) => `
+        <tr>
+          <td><strong>${m.ym}</strong></td>
+          <td>${fmtBRL(m.salesVolume)}</td>
+          <td class="${m.rawPnl >= 0 ? "pos-txt" : "neg-txt"}">${fmtBRL(m.rawPnl)}</td>
+          <td>${fmtBRL(m.usedLoss)}</td>
+          <td>${fmtBRL(m.taxable)}</td>
+          <td>${fmtBRL(m.due)}</td>
+          <td class="${m.emitDarf > 0 ? "warn-txt" : ""}">${m.emitDarf > 0 ? fmtBRL(m.emitDarf) : "—"}</td>
+          <td>${fmtBRL(m.darfCarry)}</td>
+          <td>${fmtBRL(m.lossCarry)}</td>
+        </tr>
+      `).join("") || `<tr><td colspan="9" class="sub">Nenhuma venda registrada ainda. Ao registrar uma operação SELL, a apuração mensal aparecerá aqui.</td></tr>`;
+    }
+
+    window.updateQuote = (ticker, field, val) => {
+      const num = Number(val);
+      if (!Number.isFinite(num) || num < 0) return;
+      state.quotes[ticker] = { ...(state.quotes[ticker] || { price: 0, div: 0 }), [field]: num };
+      saveState();
+      renderAll();
+    };
+    window.removeTrade = (id) => {
+      state.ledger = state.ledger.filter((t) => t.id !== id);
+      saveState();
+      renderAll();
+    };
+
+    function renderSim() {
+      const { initial, monthly, rate, years, reinvest } = state.sim;
+      document.getElementById("simInitial").value = initial;
+      document.getElementById("simMonthly").value = monthly;
+      document.getElementById("simRate").value = rate;
+      document.getElementById("simYears").value = years;
+      document.getElementById("simReinvest").checked = reinvest;
+      document.getElementById("lblInitial").textContent = fmtBRL(initial);
+      document.getElementById("lblMonthly").textContent = fmtBRL(monthly);
+      document.getElementById("lblRate").textContent = `${rate}%`;
+      document.getElementById("lblYears").textContent = `${years} anos`;
+
+      const r = rate / 100 / 12;
+      const pts = [];
+      for (let y = 0; y <= years; y++) {
+        const m = y * 12;
+        const contributed = initial + monthly * m;
+        const total = reinvest && r > 0
+          ? initial * Math.pow(1 + r, m) + monthly * ((Math.pow(1 + r, m) - 1) / r)
+          : contributed + contributed * (rate / 100) * y * 0.5;
+        pts.push({ y, total, contributed });
+      }
+      const maxV = Math.max(...pts.map((p) => p.total), 1);
+      const w = 700, h = 280, pad = 38;
+      const x = (i) => pad + (i / Math.max(years, 1)) * (w - pad * 2);
+      const yPos = (v) => h - pad - (v / maxV) * (h - pad * 2);
+
+      const lineTotal = pts.map((p, i) => `${i ? "L" : "M"}${x(p.y).toFixed(1)},${yPos(p.total).toFixed(1)}`).join(" ");
+      const lineContrib = pts.map((p, i) => `${i ? "L" : "M"}${x(p.y).toFixed(1)},${yPos(p.contributed).toFixed(1)}`).join(" ");
+      document.getElementById("simChart").innerHTML = `
+        <path d="${lineContrib}" fill="none" stroke="#9aa7c7" stroke-width="2" stroke-dasharray="5 5" />
+        <path d="${lineTotal}" fill="none" stroke="#22c55e" stroke-width="3" />
+        <text x="${pad}" y="22" fill="#9aa7c7" font-size="12">Verde: Bola de Neve | Tracejado: Total Aportado</text>
+      `;
+      const last = pts[pts.length - 1];
+      document.getElementById("simSummary").textContent =
+        `Final em ${years} anos: ${fmtBRL(last.total)} • Aportado: ${fmtBRL(last.contributed)} • Proventos/Juros: ${fmtBRL(last.total - last.contributed)}`;
+    }
+
+    function renderChecklist() {
+      document.getElementById("checklistBox").innerHTML = `<h3 style="margin-top:0;">Checklist Bola de Neve & DARF</h3>` +
+        state.checklist.map((item) => `
+          <label class="check-item ${item.done ? "done" : ""}">
+            <input type="checkbox" ${item.done ? "checked" : ""} onchange="toggleCheck('${item.id}')" />
+            <span>${item.text}</span>
+          </label>
+        `).join("");
+    }
+    window.toggleCheck = (id) => {
+      const it = state.checklist.find((c) => c.id === id);
+      if (it) { it.done = !it.done; saveState(); renderChecklist(); }
+    };
+
+    async function syncQuotes() {
+      const tickers = [...new Set(state.ledger.map((t) => String(t.ticker).toUpperCase()))];
+      const log = document.getElementById("apiLog");
+      if (!state.api.url) {
+        state.lastSync = Date.now();
+        saveState();
+        renderAll();
+        log.textContent = "Sem URL configurada: mantendo cotações locais/editadas (offline).";
+        return;
+      }
+      try {
+        const url = state.api.url.replace("{TICKERS}", encodeURIComponent(tickers.join(",")));
+        const headers = state.api.token ? { Authorization: state.api.token } : {};
+        const res = await fetch(url, { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        let updated = 0;
+        for (const tk of tickers) {
+          const val = typeof data[tk] === "number" ? data[tk] : data[tk]?.price;
+          if (typeof val === "number" && val > 0) {
+            state.quotes[tk] = { ...(state.quotes[tk] || { div: 0.08 }), price: val };
+            updated++;
+          }
+        }
+        state.lastSync = Date.now();
+        saveState();
+        renderAll();
+        log.textContent = `Atualizado ${updated} ticker(s) às ${new Date(state.lastSync).toLocaleTimeString("pt-BR")}.`;
+      } catch (err) {
+        log.textContent = `Falha no sync (${err.message}). Cache local preservado.`;
+      }
+    }
+
+    // Eventos
+    document.getElementById("tradeDate").value = new Date().toISOString().slice(0, 10);
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("panel-" + btn.dataset.tab).classList.add("active");
+      });
+    });
+
+    document.getElementById("tradeForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const ticker = String(fd.get("ticker")).trim().toUpperCase();
+      const price = Number(fd.get("price"));
+      const divPerShare = Number(fd.get("divPerShare") || 0.08);
+      state.ledger.push({
+        id: "op_" + Date.now(),
+        side: fd.get("side"),
+        date: fd.get("date"),
+        ticker,
+        portfolio: String(fd.get("portfolio")).trim(),
+        broker: String(fd.get("broker")).trim(),
+        qty: Number(fd.get("qty")),
+        price,
+        fees: Number(fd.get("fees") || 0),
+        divPerShare
+      });
+      if (!state.quotes[ticker]) state.quotes[ticker] = { price, div: divPerShare };
+      saveState();
+      e.target.reset();
+      document.getElementById("tradeDate").value = new Date().toISOString().slice(0, 10);
+      renderAll();
+    });
+
+    ["simInitial", "simMonthly", "simRate", "simYears"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", () => {
+        state.sim.initial = Number(document.getElementById("simInitial").value);
+        state.sim.monthly = Number(document.getElementById("simMonthly").value);
+        state.sim.rate = Number(document.getElementById("simRate").value);
+        state.sim.years = Number(document.getElementById("simYears").value);
+        saveState();
+        renderSim();
+      });
+    });
+    document.getElementById("simReinvest").addEventListener("change", (e) => {
+      state.sim.reinvest = e.target.checked;
+      saveState();
+      renderSim();
+    });
+
+    document.getElementById("filterPortfolio").addEventListener("change", renderAll);
+    document.getElementById("filterBroker").addEventListener("change", renderAll);
+    document.getElementById("btnSyncNow").addEventListener("click", () => { nextSyncAt = Date.now() + INTERVAL_MS; syncQuotes(); });
+    document.getElementById("btnToggleAuto").addEventListener("click", () => { state.autoSync = !state.autoSync; saveState(); renderAll(); });
+    document.getElementById("btnTheme").addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; saveState(); renderAll(); });
+    document.getElementById("btnSaveApi").addEventListener("click", () => {
+      state.api.url = document.getElementById("apiUrl").value.trim();
+      state.api.token = document.getElementById("apiToken").value.trim();
+      saveState();
+      syncQuotes();
+    });
+
+    function downloadFile(filename, content, type) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([content], { type }));
+      a.download = filename;
+      a.click();
+    }
+    document.getElementById("btnExportJson").addEventListener("click", () => {
+      downloadFile("bola_de_neve_fiis_darf_backup.json", JSON.stringify(state, null, 2), "application/json");
+    });
+    document.getElementById("btnExportCsv").addEventListener("click", () => {
+      const pos = consolidatePositions(getFilteredLedger());
+      const rows = ["Ticker,Carteiras,Corretoras,Cotas,PrecoMedio,Cotacao,DivMes,RendaMes,NumeroMagico",
+        ...pos.map((p) => `${p.ticker},"${p.portfolios.join("|")}","${p.brokers.join("|")}",${p.qty},${p.avgPrice.toFixed(2)},${p.price.toFixed(2)},${p.div.toFixed(3)},${p.monthlyIncome.toFixed(2)},${p.magic}`)];
+      downloadFile("carteira_fiis.csv", rows.join("\n"), "text/csv;charset=utf-8;");
+    });
+    document.getElementById("btnExportDarfCsv").addEventListener("click", () => {
+      const tax = computeTaxLedger(state.ledger);
+      const rows = ["Mes,Vendas,ResultadoBruto,PrejuizoCompensado,BaseTributavel,IR20,DARFEmitir,DARFAcumulado,SaldoPrejuizo",
+        ...tax.months.map((m) => `${m.ym},${m.salesVolume.toFixed(2)},${m.rawPnl.toFixed(2)},${m.usedLoss.toFixed(2)},${m.taxable.toFixed(2)},${m.due.toFixed(2)},${m.emitDarf.toFixed(2)},${m.darfCarry.toFixed(2)},${m.lossCarry.toFixed(2)}`)];
+      downloadFile("relatorio_darf_6015_fiis.csv", rows.join("\n"), "text/csv;charset=utf-8;");
+    });
+    document.getElementById("btnImportTrigger").addEventListener("click", () => document.getElementById("fileImport").click());
+    document.getElementById("fileImport").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        state = { ...structuredClone(DEFAULT_STATE), ...parsed };
+        saveState();
+        renderAll();
+      } catch { alert("JSON inválido."); }
+    });
+
+    setInterval(() => {
+      const rem = Math.max(0, nextSyncAt - Date.now());
+      const mm = String(Math.floor(rem / 60000)).padStart(2, "0");
+      const ss = String(Math.floor((rem % 60000) / 1000)).padStart(2, "0");
+      document.getElementById("countdown").textContent = state.autoSync ? `Próximo: ${mm}:${ss}` : "Auto: pausado";
+      if (state.autoSync && rem === 0) {
+        nextSyncAt = Date.now() + INTERVAL_MS;
+        syncQuotes();
+      }
+    }, 1000);
+
+    renderAll();
+  </script>
+</body>
+</html>
+
